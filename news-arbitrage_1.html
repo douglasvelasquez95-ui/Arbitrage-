@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>ARBITRAGE — Live Market News Scanner</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Syne:wght@400;500;600;700;800&display=swap');
+  :root {
+    --bg:#080a0e;--surface:#0d1117;--surface2:#131820;--border:#1e2530;--border2:#252f3d;
+    --text:#e2e8f0;--muted:#64748b;--dim:#374151;
+    --red:#ef4444;--red-dim:rgba(239,68,68,.12);
+    --amber:#f59e0b;--amber-dim:rgba(245,158,11,.12);
+    --green:#22c55e;--green-dim:rgba(34,197,94,.12);
+    --blue:#3b82f6;--blue-dim:rgba(59,130,246,.1);
+    --cyan:#06b6d4;--scan:#22c55e;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:'JetBrains Mono',monospace;font-size:13px;min-height:100vh;overflow-x:hidden}
+  body::before{content:'';position:fixed;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.03) 2px,rgba(0,0,0,.03) 4px);pointer-events:none;z-index:999}
+
+  .header{border-bottom:1px solid var(--border);padding:12px 20px;display:flex;align-items:center;justify-content:space-between;background:var(--surface);position:sticky;top:0;z-index:100;flex-wrap:wrap;gap:8px}
+  .logo{font-family:'Syne',sans-serif;font-size:17px;font-weight:800;letter-spacing:.15em}
+  .logo span{color:var(--scan)}
+  .status-bar{display:flex;align-items:center;gap:10px;font-size:11px;color:var(--muted);flex-wrap:wrap}
+  .pulse{width:7px;height:7px;border-radius:50%;background:var(--scan);display:inline-block;margin-right:5px;animation:pulse 1.4s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.85)}}
+  .next-scan{color:var(--cyan);font-weight:600}
+  .btn{padding:5px 12px;background:var(--surface2);border:1px solid var(--border2);color:var(--text);font-family:'JetBrains Mono',monospace;font-size:11px;border-radius:4px;cursor:pointer;transition:all .15s}
+  .btn:hover{border-color:var(--scan);color:var(--scan)}
+  .btn.primary{background:var(--green-dim);border-color:var(--scan);color:var(--scan)}
+
+  /* PHONE SETUP */
+  .phone-setup{background:linear-gradient(135deg,rgba(245,158,11,.07),rgba(239,68,68,.05));border:1px solid rgba(245,158,11,.3);border-radius:8px;padding:16px 20px;margin:14px 20px;position:relative;display:none}
+  .phone-setup.show{display:block}
+  .setup-title{font-family:'Syne',sans-serif;font-size:14px;font-weight:700;color:var(--amber);margin-bottom:10px}
+  .setup-close{position:absolute;top:10px;right:14px;color:var(--dim);cursor:pointer;font-size:18px;line-height:1}
+  .setup-close:hover{color:var(--text)}
+  .setup-steps{font-size:12px;line-height:2.1;color:var(--muted)}
+  .setup-steps strong{color:var(--text)}
+  .setup-steps .hl{color:var(--amber)}
+  .channel-row{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}
+  .channel-input{flex:1;min-width:160px;background:var(--surface2);border:1px solid var(--border2);color:var(--text);font-family:'JetBrains Mono',monospace;font-size:12px;padding:7px 10px;border-radius:4px;outline:none}
+  .channel-input:focus{border-color:var(--amber)}
+  .channel-input::placeholder{color:var(--dim)}
+  .ntfy-badge{font-size:11px;padding:4px 10px;border-radius:3px;display:inline-block;font-weight:600}
+  .ntfy-on{background:var(--green-dim);color:var(--scan);border:1px solid rgba(34,197,94,.3)}
+  .ntfy-off{background:var(--red-dim);color:var(--red);border:1px solid rgba(239,68,68,.3)}
+  .phone-toggles{margin-top:12px;border-top:1px solid var(--border);padding-top:10px}
+
+  /* STATS */
+  .stats-row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:12px 20px;border-bottom:1px solid var(--border);background:var(--surface)}
+  .stat-box{background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:8px 10px;text-align:center}
+  .stat-val{font-size:20px;font-weight:600;font-family:'Syne',sans-serif}
+  .stat-lbl{font-size:9px;color:var(--muted);margin-top:2px;letter-spacing:.06em;text-transform:uppercase}
+  .v-red{color:var(--red)}.v-amb{color:var(--amber)}.v-blue{color:var(--blue)}.v-grn{color:var(--scan)}
+
+  /* LAYOUT */
+  .layout{display:grid;grid-template-columns:230px 1fr 255px;height:calc(100vh - 115px);overflow:hidden}
+  @media(max-width:860px){.layout{grid-template-columns:1fr;height:auto;overflow:visible}.filters,.sidebar{display:none}.feed{height:auto;min-height:60vh}}
+
+  /* FILTERS */
+  .filters{border-right:1px solid var(--border);background:var(--surface);overflow-y:auto;padding:14px}
+  .panel-label{font-size:10px;font-weight:600;letter-spacing:.12em;color:var(--muted);text-transform:uppercase;margin-bottom:9px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+  .kw-group{margin-bottom:14px}
+  .kw-title{font-size:10px;color:var(--muted);margin-bottom:5px;letter-spacing:.05em}
+  .kw{display:inline-flex;align-items:center;padding:3px 7px;border-radius:3px;font-size:11px;cursor:pointer;margin:2px;border:1px solid transparent;transition:all .15s;user-select:none}
+  .kw.r{background:var(--red-dim);border-color:var(--red);color:var(--red)}
+  .kw.a{background:var(--amber-dim);border-color:var(--amber);color:var(--amber)}
+  .kw.g{background:var(--green-dim);border-color:var(--green);color:var(--green)}
+  .kw.b{background:var(--blue-dim);border-color:var(--blue);color:var(--blue)}
+  .kw.off{background:transparent;border-color:var(--border2);color:var(--dim)}
+  .notif-row{display:flex;align-items:center;justify-content:space-between;padding:7px 9px;background:var(--surface2);border:1px solid var(--border);border-radius:4px;cursor:pointer;margin-bottom:5px}
+  .notif-row span{font-size:11px;color:var(--text)}
+  .tog{width:30px;height:17px;background:var(--dim);border-radius:9px;position:relative;transition:background .2s;flex-shrink:0}
+  .tog.on{background:var(--scan)}
+  .tog::after{content:'';position:absolute;width:11px;height:11px;background:#fff;border-radius:50%;top:3px;left:3px;transition:transform .2s}
+  .tog.on::after{transform:translateX(13px)}
+
+  /* FEED */
+  .feed{overflow-y:auto;background:var(--bg)}
+  .feed-hdr{padding:10px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;background:var(--surface);position:sticky;top:0;z-index:10}
+  .feed-count{font-size:11px;color:var(--muted)}
+  .feed-count strong{color:var(--text)}
+  .tabs{display:flex;gap:2px}
+  .tab{padding:4px 9px;font-size:11px;border-radius:3px;cursor:pointer;transition:all .12s;font-family:'JetBrains Mono',monospace;border:1px solid transparent;color:var(--muted);background:transparent}
+  .tab.on{background:var(--surface2);color:var(--text);border-color:var(--border2)}
+  .tab:hover:not(.on){color:var(--text)}
+
+  .ni{border-bottom:1px solid var(--border);padding:12px 18px;cursor:pointer;transition:background .1s;animation:slideIn .3s ease;position:relative}
+  .ni:hover{background:var(--surface)}
+  .ni.new{background:rgba(34,197,94,.04)}
+  .ni.new::before{content:'NEW';position:absolute;top:12px;right:14px;font-size:9px;font-weight:700;letter-spacing:.1em;color:var(--scan);background:var(--green-dim);padding:2px 5px;border-radius:2px}
+  .ni.hi{border-left:2px solid var(--red)}
+  .ni.md{border-left:2px solid var(--amber)}
+  @keyframes slideIn{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:translateX(0)}}
+
+  .item-meta{display:flex;align-items:center;gap:7px;margin-bottom:5px;flex-wrap:wrap}
+  .badge{font-size:10px;font-weight:600;padding:2px 6px;border-radius:2px;letter-spacing:.06em}
+  .badge.hi{background:var(--red-dim);color:var(--red);border:1px solid rgba(239,68,68,.3)}
+  .badge.md{background:var(--amber-dim);color:var(--amber);border:1px solid rgba(245,158,11,.3)}
+  .badge.lo{background:var(--blue-dim);color:var(--blue);border:1px solid rgba(59,130,246,.3)}
+  .item-src{font-size:10px}
+  .item-time{font-size:10px;color:var(--dim);margin-left:auto}
+  .item-hl{font-size:13px;color:var(--text);line-height:1.5;font-family:'Syne',sans-serif;font-weight:500;margin-bottom:5px}
+  .item-tags{display:flex;flex-wrap:wrap;gap:3px}
+  .tag{font-size:10px;padding:1px 5px;border-radius:2px;background:var(--surface2);color:var(--muted);border:1px solid var(--border)}
+  .tag.m{background:var(--amber-dim);color:var(--amber);border-color:rgba(245,158,11,.3)}
+
+  /* SIDEBAR */
+  .sidebar{border-left:1px solid var(--border);background:var(--surface);overflow-y:auto}
+  .sb-sec{padding:12px 13px;border-bottom:1px solid var(--border)}
+  .al{display:flex;align-items:flex-start;gap:7px;padding:7px 8px;background:var(--surface2);border:1px solid var(--border);border-radius:4px;margin-bottom:5px;animation:pop .4s ease}
+  @keyframes pop{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
+  .al-dot{width:6px;height:6px;border-radius:50%;margin-top:4px;flex-shrink:0}
+  .al-text{font-size:11px;color:var(--text);line-height:1.45}
+  .al-time{font-size:10px;color:var(--dim);margin-top:2px}
+  .empty{text-align:center;padding:20px 12px;color:var(--dim);font-size:11px;line-height:1.7}
+
+  /* TICKER */
+  .ticker{border-top:1px solid var(--border);overflow:hidden;height:27px;background:var(--surface);display:flex;align-items:center;position:sticky;bottom:0}
+  .ticker-inner{display:flex;white-space:nowrap;animation:tick 45s linear infinite;font-size:11px;color:var(--muted)}
+  @keyframes tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+  .ti{margin-right:36px}
+  .ti strong{color:var(--amber)}
+
+  /* BANNER */
+  .banner{display:none;position:fixed;top:14px;right:14px;background:var(--surface);border:1px solid var(--scan);border-radius:8px;padding:12px 16px;max-width:300px;z-index:9999;animation:bIn .3s ease;box-shadow:0 8px 32px rgba(0,0,0,.6)}
+  @keyframes bIn{from{opacity:0;transform:translateY(-10px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}
+  .banner.show{display:block}
+
+  /* SCAN LINE */
+  .scan-line{position:fixed;left:0;right:0;height:1px;background:linear-gradient(90deg,transparent,var(--scan),transparent);opacity:0;pointer-events:none;z-index:998;animation:sl 30s linear infinite}
+  @keyframes sl{0%{top:0%;opacity:0}2%{opacity:.5}98%{opacity:.5}100%{top:100%;opacity:0}}
+
+  ::-webkit-scrollbar{width:3px}
+  ::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px}
+</style>
+</head>
+<body>
+
+<div class="scan-line"></div>
+
+<!-- In-app banner -->
+<div class="banner" id="banner">
+  <div id="bImpact" style="font-size:10px;font-weight:700;letter-spacing:.1em;margin-bottom:5px"></div>
+  <div id="bHl" style="font-family:'Syne',sans-serif;font-size:13px;font-weight:500;line-height:1.4;color:var(--text)"></div>
+  <div id="bSrc" style="font-size:10px;color:var(--muted);margin-top:4px"></div>
+  <div id="bPhone" style="font-size:10px;color:var(--scan);margin-top:3px"></div>
+</div>
+
+<!-- HEADER -->
+<header class="header">
+  <div class="logo">ARBI<span>TRAGE</span></div>
+  <div class="status-bar">
+    <span><span class="pulse" id="dot"></span><span id="status">BOOT</span></span>
+    <span>NEXT <span class="next-scan" id="cd">30s</span></span>
+    <span id="lastScan" style="color:var(--dim)">—</span>
+    <button class="btn primary" onclick="scanNow()">⚡ SCAN NOW</button>
+    <button class="btn" id="phoneBtn" onclick="toggleSetup()">📱 SETUP PHONE</button>
+    <button class="btn" onclick="clearFeed()">CLEAR</button>
+  </div>
+</header>
+
+<!-- PHONE SETUP -->
+<div class="phone-setup" id="phoneSetup">
+  <span class="setup-close" onclick="toggleSetup()">✕</span>
+  <div class="setup-title">📱 Ring your phone on breaking market news</div>
+  <div class="setup-steps">
+    <div><span class="hl">Step 1</span> — Install the free <strong>ntfy</strong> app on your phone</div>
+    <div style="font-size:11px;color:var(--dim);padding-left:52px">iOS → App Store → <strong>ntfy</strong> &nbsp;|&nbsp; Android → Play Store → <strong>ntfy</strong></div>
+    <div><span class="hl">Step 2</span> — Pick a unique channel name (letters, numbers, dashes)</div>
+    <div><span class="hl">Step 3</span> — In the ntfy app tap <strong>+</strong> and subscribe to your channel</div>
+    <div><span class="hl">Step 4</span> — Enter the same name below, hit <strong>ACTIVATE</strong>, then <strong>TEST</strong></div>
+    <div style="margin-top:4px;color:var(--dim);font-size:11px">🔔 For "ring" alerts: in the ntfy app → long-press your channel → Notifications → set Priority HIGH to "Default ringtone"</div>
+  </div>
+  <div class="channel-row">
+    <input class="channel-input" id="chInput" placeholder="e.g.  spy-news-7391" />
+    <button class="btn primary" onclick="activateNtfy()">ACTIVATE</button>
+    <button class="btn" onclick="testNtfy()">TEST PING</button>
+    <span class="ntfy-badge ntfy-off" id="ntfyBadge">OFF</span>
+  </div>
+  <div style="margin-top:8px;font-size:11px;color:var(--dim)">Channel URL will be: <span id="chUrl" style="color:var(--cyan)">ntfy.sh / [your-channel]</span></div>
+  <div class="phone-toggles">
+    <div class="notif-row" onclick="togglePhone('high')">
+      <span>🚨 Send HIGH impact to phone (ringtone)</span>
+      <div class="tog on" id="phHigh"></div>
+    </div>
+    <div class="notif-row" onclick="togglePhone('med')">
+      <span>⚡ Send MEDIUM impact to phone</span>
+      <div class="tog" id="phMed"></div>
+    </div>
+  </div>
+</div>
+
+<!-- STATS -->
+<div class="stats-row">
+  <div class="stat-box"><div class="stat-val v-red"  id="sHigh">0</div><div class="stat-lbl">HIGH</div></div>
+  <div class="stat-box"><div class="stat-val v-amb"  id="sMed">0</div><div class="stat-lbl">MEDIUM</div></div>
+  <div class="stat-box"><div class="stat-val v-blue" id="sTotal">0</div><div class="stat-lbl">TOTAL</div></div>
+  <div class="stat-box"><div class="stat-val v-grn"  id="sPhone">—</div><div class="stat-lbl">📱 SENT</div></div>
+</div>
+
+<div class="layout">
+
+  <!-- FILTERS -->
+  <div class="filters">
+    <div class="panel-label">KEYWORD FILTERS</div>
+
+    <div class="kw-group">
+      <div class="kw-title">🔴 GEOPOLITICAL</div>
+      <span class="kw r" data-kw="iran"      onclick="toggleKw(this)">Iran</span>
+      <span class="kw r" data-kw="ceasefire" onclick="toggleKw(this)">ceasefire</span>
+      <span class="kw r" data-kw="hormuz"    onclick="toggleKw(this)">Hormuz</span>
+      <span class="kw r" data-kw="war"       onclick="toggleKw(this)">war</span>
+      <span class="kw r" data-kw="nuclear"   onclick="toggleKw(this)">nuclear</span>
+      <span class="kw r" data-kw="peace"     onclick="toggleKw(this)">peace</span>
+      <span class="kw r" data-kw="trump"     onclick="toggleKw(this)">Trump</span>
+      <span class="kw r" data-kw="strike"    onclick="toggleKw(this)">strike</span>
+    </div>
+    <div class="kw-group">
+      <div class="kw-title">🟡 FED / MACRO</div>
+      <span class="kw a" data-kw="fed"       onclick="toggleKw(this)">Fed</span>
+      <span class="kw a" data-kw="rate"      onclick="toggleKw(this)">rate</span>
+      <span class="kw a" data-kw="inflation" onclick="toggleKw(this)">inflation</span>
+      <span class="kw a" data-kw="cpi"       onclick="toggleKw(this)">CPI</span>
+      <span class="kw a" data-kw="gdp"       onclick="toggleKw(this)">GDP</span>
+      <span class="kw a" data-kw="powell"    onclick="toggleKw(this)">Powell</span>
+      <span class="kw a" data-kw="recession" onclick="toggleKw(this)">recession</span>
+    </div>
+    <div class="kw-group">
+      <div class="kw-title">🟢 MARKET</div>
+      <span class="kw g" data-kw="s&p"       onclick="toggleKw(this)">S&P</span>
+      <span class="kw g" data-kw="crash"     onclick="toggleKw(this)">crash</span>
+      <span class="kw g" data-kw="earnings"  onclick="toggleKw(this)">earnings</span>
+      <span class="kw g" data-kw="rally"     onclick="toggleKw(this)">rally</span>
+      <span class="kw g" data-kw="selloff"   onclick="toggleKw(this)">selloff</span>
+      <span class="kw g" data-kw="record"    onclick="toggleKw(this)">record</span>
+    </div>
+    <div class="kw-group">
+      <div class="kw-title">🔵 ENERGY</div>
+      <span class="kw b" data-kw="oil"       onclick="toggleKw(this)">oil</span>
+      <span class="kw b" data-kw="crude"     onclick="toggleKw(this)">crude</span>
+      <span class="kw b" data-kw="opec"      onclick="toggleKw(this)">OPEC</span>
+      <span class="kw b" data-kw="energy"    onclick="toggleKw(this)">energy</span>
+    </div>
+
+    <div class="panel-label" style="margin-top:14px">IN-BROWSER ALERTS</div>
+    <div class="notif-row" onclick="toggleNotif('sound')">
+      <span>🔊 Audio ping</span><div class="tog on" id="tSound"></div>
+    </div>
+    <div class="notif-row" onclick="toggleNotif('banner')">
+      <span>💬 Banner popup</span><div class="tog on" id="tBanner"></div>
+    </div>
+    <div class="notif-row" onclick="toggleNotif('browser')">
+      <span>🔔 Browser push</span><div class="tog" id="tBrowser"></div>
+    </div>
+  </div>
+
+  <!-- FEED -->
+  <div class="feed">
+    <div class="feed-hdr">
+      <span class="feed-count"><strong id="fCount">0</strong> headlines</span>
+      <div class="tabs">
+        <button class="tab on" onclick="setTab(this,'all')">ALL</button>
+        <button class="tab"    onclick="setTab(this,'high')">HIGH</button>
+        <button class="tab"    onclick="setTab(this,'med')">MED</button>
+        <button class="tab"    onclick="setTab(this,'new')">NEW</button>
+      </div>
+    </div>
+    <div id="feedItems">
+      <div class="empty" style="padding:32px 20px">
+        <div style="font-size:28px;margin-bottom:12px;animation:pulse 2s infinite">◉</div>
+        <div style="font-family:'Syne',sans-serif;font-size:14px;color:var(--muted);margin-bottom:6px">Scanner initialising...</div>
+        <div>Polling Reuters · AP · CNBC · BBC · FT</div>
+        <div style="margin-top:8px;color:var(--dim)">Updates every 30 seconds</div>
+        <div style="margin-top:16px;color:var(--amber);font-size:12px">📱 Tap SETUP PHONE above to get alerts<br>even when your screen is off</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+    <div class="sb-sec">
+      <div class="panel-label">LIVE ALERTS</div>
+      <div id="alertsList"><div class="empty">Waiting for alerts...<br><span style="color:var(--dim)">HIGH/MED headlines appear here</span></div></div>
+    </div>
+    <div class="sb-sec">
+      <div class="panel-label">WATCHING THIS WEEK</div>
+      <div style="font-size:11px;color:var(--muted);line-height:2.2">
+        <div>🔴 Iran ceasefire <strong style="color:var(--red)">expires Apr 21</strong></div>
+        <div>🔴 Islamabad 2nd round talks</div>
+        <div>🟡 Fed rate decision</div>
+        <div>🟡 CPI / inflation</div>
+        <div>🟢 S&P 500 / SPY record highs</div>
+        <div>🔵 Oil / Strait of Hormuz</div>
+        <div style="margin-top:10px;color:var(--dim);font-size:10px">KEY SPY LEVELS</div>
+        <div style="color:var(--cyan);font-size:11px">$710 now → $721 Gann 90°</div>
+        <div style="color:var(--dim);font-size:11px">Gamma flip $683</div>
+        <div style="color:var(--dim);font-size:11px">Apr 30 max pain $670</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- TICKER -->
+<div class="ticker">
+  <div class="ticker-inner">
+    <span class="ti">SPY <strong>$710.14</strong> ▲+1.21%</span>
+    <span class="ti">VIX <strong>17.85</strong></span>
+    <span class="ti">WTI <strong>$91.14</strong></span>
+    <span class="ti">GOLD <strong>$4,815</strong></span>
+    <span class="ti">10Y <strong>4.29%</strong></span>
+    <span class="ti">IRAN CEASEFIRE <strong>APR 21</strong></span>
+    <span class="ti">GANN TARGET <strong>$721</strong></span>
+    <span class="ti">GAMMA FLIP <strong>$683</strong></span>
+    <span class="ti">APR 30 MAX PAIN <strong>$670</strong></span>
+    <span class="ti">CALL WALL <strong>$710</strong> → <strong>$715</strong></span>
+    <span class="ti">SPY <strong>$710.14</strong> ▲+1.21%</span>
+    <span class="ti">VIX <strong>17.85</strong></span>
+    <span class="ti">WTI <strong>$91.14</strong></span>
+    <span class="ti">GOLD <strong>$4,815</strong></span>
+    <span class="ti">10Y <strong>4.29%</strong></span>
+    <span class="ti">IRAN CEASEFIRE <strong>APR 21</strong></span>
+    <span class="ti">GANN TARGET <strong>$721</strong></span>
+  </div>
+</div>
+
+<script>
+const S = {
+  items:[], alerts:[], seen:new Set(),
+  tab:'all', kws:new Set(),
+  sound:true, banner:true, browser:false,
+  ntfyCh: localStorage.getItem('ntfyCh')||'',
+  ntfyOn: false,
+  phHigh:true, phMed:false,
+  stats:{high:0,med:0,total:0,phone:0},
+  cd:30
+};
+
+// init keywords
+document.querySelectorAll('.kw:not(.off)').forEach(el=>S.kws.add(el.dataset.kw));
+
+// restore ntfy
+if(S.ntfyCh){
+  S.ntfyOn=true;
+  document.getElementById('chInput').value=S.ntfyCh;
+  document.getElementById('ntfyBadge').textContent='ON · '+S.ntfyCh;
+  document.getElementById('ntfyBadge').className='ntfy-badge ntfy-on';
+  document.getElementById('chUrl').textContent='ntfy.sh/'+S.ntfyCh;
+  document.getElementById('sPhone').textContent='✓';
+  document.getElementById('phoneBtn').style.color='var(--scan)';
+}
+
+const FEEDS=[
+  {name:'Reuters', url:'https://feeds.reuters.com/reuters/businessNews',            color:'#f59e0b'},
+  {name:'AP News', url:'https://feeds.apnews.com/apnews/business',                  color:'#3b82f6'},
+  {name:'CNBC',    url:'https://www.cnbc.com/id/100003114/device/rss/rss.html',     color:'#22c55e'},
+  {name:'BBC',     url:'https://feeds.bbci.co.uk/news/business/rss.xml',            color:'#ef4444'},
+  {name:'FT',      url:'https://www.ft.com/rss/home/uk',                            color:'#a855f7'},
+];
+
+const HIGH_KW=['iran','ceasefire','war','nuclear','hormuz','strike','attack','blockade','bomb','fed rate','rate cut','rate hike','powell','recession','crash','plunge','emergency','halt','assassination','explosion','breaking'];
+const MED_KW=['inflation','cpi','gdp','jobs','earnings','beats','misses','guidance','oil','crude','opec','rally','selloff','record','s&p','trump','deal','agreement','sanctions','israel','hezbollah','tsmc','netflix','nvidia','apple','microsoft'];
+
+function scoreItem(hl){
+  const h=hl.toLowerCase();
+  const hi=HIGH_KW.filter(k=>h.includes(k));
+  const mi=MED_KW.filter(k=>h.includes(k));
+  const kw=[...S.kws].filter(k=>h.includes(k));
+  return{impact:hi.length?'high':mi.length?'med':'low',hi,mi,kw};
+}
+
+async function fetchFeed(f){
+  try{
+    const r=await fetch(`https://api.allorigins.win/get?url=${encodeURIComponent(f.url)}`);
+    const d=await r.json();
+    const x=new DOMParser().parseFromString(d.contents,'text/xml');
+    return Array.from(x.querySelectorAll('item')).map(i=>({
+      id:(i.querySelector('guid')?.textContent||i.querySelector('link')?.textContent||Math.random()+'').trim(),
+      headline:i.querySelector('title')?.textContent?.trim()||'',
+      link:i.querySelector('link')?.textContent?.trim()||'#',
+      pub:i.querySelector('pubDate')?.textContent?.trim()||new Date().toISOString(),
+      source:f.name, color:f.color
+    }));
+  }catch(e){return[];}
+}
+
+async function scan(){
+  document.getElementById('status').textContent='SCANNING';
+  const results=await Promise.allSettled(FEEDS.map(fetchFeed));
+  const all=results.flatMap(r=>r.status==='fulfilled'?r.value:[]);
+  all.forEach(item=>{
+    if(!item.headline||S.seen.has(item.id))return;
+    S.seen.add(item.id);
+    const sc=scoreItem(item.headline);
+    if(!sc.kw.length&&sc.impact==='low')return;
+    const full={...item,...sc,isNew:true};
+    S.items.unshift(full);
+    S.stats.total++;
+    if(sc.impact==='high')S.stats.high++;
+    if(sc.impact==='med')S.stats.med++;
+    fire(full);
+  });
+  if(S.items.length>300)S.items=S.items.slice(0,300);
+  updateStats();renderFeed();
+  const now=new Date();
+  document.getElementById('lastScan').textContent=`${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}:${now.getSeconds().toString().padStart(2,'0')}`;
+  document.getElementById('status').textContent='LIVE';
+  setTimeout(()=>{S.items.forEach(i=>i.isNew=false);renderFeed();},90000);
+}
+
+function fire(item){
+  S.alerts.unshift(item);if(S.alerts.length>25)S.alerts.pop();renderAlerts();
+  if(item.impact==='low')return;
+  if(S.sound)ping(item.impact==='high');
+  if(S.banner)showBanner(item);
+  if(S.browser&&Notification?.permission==='granted'){
+    new Notification(`[${item.impact.toUpperCase()}] ${item.source}`,{body:item.headline,requireInteraction:item.impact==='high'});
+  }
+  const phone=(item.impact==='high'&&S.phHigh)||(item.impact==='med'&&S.phMed);
+  if(S.ntfyOn&&S.ntfyCh&&phone)sendPhone(item);
+}
+
+async function sendPhone(item){
+  const pri=item.impact==='high'?'urgent':'high';
+  const em=item.impact==='high'?'🚨':'⚡';
+  try{
+    await fetch(`https://ntfy.sh/${S.ntfyCh}`,{
+      method:'POST',
+      headers:{
+        'Title':`${em} ${item.impact.toUpperCase()} · ${item.source}`,
+        'Priority':pri,
+        'Tags':item.impact==='high'?'rotating_light,chart_with_upwards_trend':'zap,chart_with_upwards_trend',
+        'Click':item.link||'https://www.reuters.com',
+        'Content-Type':'text/plain'
+      },
+      body:item.headline
+    });
+    S.stats.phone++;
+    document.getElementById('sPhone').textContent=S.stats.phone;
+  }catch(e){console.warn('ntfy failed',e);}
+}
+
+function ping(isHigh){
+  try{
+    const ctx=new(window.AudioContext||window.webkitAudioContext)();
+    const freqs=isHigh?[880,1100,880]:[660,880];
+    freqs.forEach((f,i)=>{
+      const o=ctx.createOscillator(),g=ctx.createGain();
+      o.connect(g);g.connect(ctx.destination);
+      o.frequency.value=f;o.type=isHigh?'square':'sine';
+      const t=ctx.currentTime+i*.12;
+      g.gain.setValueAtTime(isHigh?.18:.1,t);
+      g.gain.exponentialRampToValueAtTime(.001,t+.2);
+      o.start(t);o.stop(t+.22);
+    });
+  }catch(e){}
+}
+
+function showBanner(item){
+  const colors={high:'#ef4444',med:'#f59e0b'};
+  const b=document.getElementById('banner');
+  document.getElementById('bImpact').style.color=colors[item.impact]||'#3b82f6';
+  document.getElementById('bImpact').textContent=`⚡ ${item.impact.toUpperCase()} · ${item.source}`;
+  document.getElementById('bHl').textContent=item.headline;
+  document.getElementById('bSrc').textContent=fmtTime(item.pub);
+  document.getElementById('bPhone').textContent=S.ntfyOn?`📱 Sent to ${S.ntfyCh}`:'';
+  b.style.borderColor=colors[item.impact]||'var(--scan)';
+  b.classList.add('show');
+  setTimeout(()=>b.classList.remove('show'),7000);
+}
+
+function renderFeed(){
+  let items=[...S.items];
+  if(S.tab==='high')items=items.filter(i=>i.impact==='high');
+  else if(S.tab==='med')items=items.filter(i=>i.impact==='med');
+  else if(S.tab==='new')items=items.filter(i=>i.isNew);
+  document.getElementById('fCount').textContent=items.length;
+  if(!items.length){
+    document.getElementById('feedItems').innerHTML='<div class="empty"><div style="font-size:22px;margin-bottom:10px">◎</div>No headlines matched yet.<br><span style="color:var(--dim)">Scanning '+FEEDS.length+' feeds every 30s</span></div>';
+    return;
+  }
+  document.getElementById('feedItems').innerHTML=items.map(item=>{
+    const b=item.impact==='high'?'<span class="badge hi">⚡ HIGH</span>':item.impact==='med'?'<span class="badge md">◈ MED</span>':'<span class="badge lo">○ LOW</span>';
+    const tags=[...new Set([...item.hi,...item.mi])].slice(0,4).map(t=>`<span class="tag m">${t}</span>`).join('');
+    const cls=item.impact==='high'?'hi':item.impact==='med'?'md':'';
+    return`<div class="ni ${cls} ${item.isNew?'new':''}" onclick="window.open('${item.link}','_blank')">
+      <div class="item-meta">${b}<span class="item-src" style="color:${item.color}">${item.source}</span><span class="item-time">${fmtTime(item.pub)}</span></div>
+      <div class="item-hl">${item.headline}</div>
+      <div class="item-tags">${tags}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderAlerts(){
+  const el=document.getElementById('alertsList');
+  if(!S.alerts.length){el.innerHTML='<div class="empty" style="padding:12px 6px">No alerts yet.</div>';return;}
+  const cols={high:'#ef4444',med:'#f59e0b',low:'#3b82f6'};
+  el.innerHTML=S.alerts.slice(0,15).map(a=>`
+    <div class="al">
+      <div class="al-dot" style="background:${cols[a.impact]}"></div>
+      <div>
+        <div class="al-text">${a.headline.substring(0,90)}${a.headline.length>90?'…':''}</div>
+        <div class="al-time">${a.source} · ${fmtTime(a.pub)}</div>
+      </div>
+    </div>`).join('');
+}
+
+function updateStats(){
+  document.getElementById('sHigh').textContent=S.stats.high;
+  document.getElementById('sMed').textContent=S.stats.med;
+  document.getElementById('sTotal').textContent=S.stats.total;
+  if(S.ntfyOn)document.getElementById('sPhone').textContent=S.stats.phone||'✓';
+}
+
+function fmtTime(s){
+  try{
+    const d=Math.floor((Date.now()-new Date(s))/1000);
+    if(d<60)return`${d}s ago`;
+    if(d<3600)return`${Math.floor(d/60)}m ago`;
+    if(d<86400)return`${Math.floor(d/3600)}h ago`;
+    return new Date(s).toLocaleDateString();
+  }catch(e){return'—';}
+}
+
+// Controls
+function toggleKw(el){
+  const kw=el.dataset.kw,colorClass=el.className.match(/\b[rgba]\b/)?.[0]||'a';
+  if(S.kws.has(kw)){S.kws.delete(kw);el.className='kw off';el.setAttribute('data-kw',kw);}
+  else{S.kws.add(kw);el.className=`kw ${colorClass}`;}
+  renderFeed();
+}
+
+function setTab(el,tab){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('on'));
+  el.classList.add('on');S.tab=tab;renderFeed();
+}
+
+function toggleNotif(t){
+  if(t==='sound'){S.sound=!S.sound;document.getElementById('tSound').classList.toggle('on',S.sound);}
+  else if(t==='banner'){S.banner=!S.banner;document.getElementById('tBanner').classList.toggle('on',S.banner);}
+  else if(t==='browser'){
+    if(!S.browser){
+      Notification?.requestPermission?.().then(p=>{S.browser=p==='granted';document.getElementById('tBrowser').classList.toggle('on',S.browser);});
+    }else{S.browser=false;document.getElementById('tBrowser').classList.remove('on');}
+  }
+}
+
+function togglePhone(l){
+  if(l==='high'){S.phHigh=!S.phHigh;document.getElementById('phHigh').classList.toggle('on',S.phHigh);}
+  else{S.phMed=!S.phMed;document.getElementById('phMed').classList.toggle('on',S.phMed);}
+}
+
+function toggleSetup(){
+  document.getElementById('phoneSetup').classList.toggle('show');
+}
+
+function activateNtfy(){
+  const ch=document.getElementById('chInput').value.trim().replace(/[^a-zA-Z0-9\-_]/g,'');
+  if(!ch){alert('Enter a channel name first — e.g. spy-news-7391');return;}
+  S.ntfyCh=ch;S.ntfyOn=true;
+  localStorage.setItem('ntfyCh',ch);
+  document.getElementById('chInput').value=ch;
+  document.getElementById('ntfyBadge').textContent='ON · '+ch;
+  document.getElementById('ntfyBadge').className='ntfy-badge ntfy-on';
+  document.getElementById('chUrl').textContent='ntfy.sh/'+ch;
+  document.getElementById('sPhone').textContent='✓';
+  document.getElementById('phoneBtn').style.color='var(--scan)';
+}
+
+async function testNtfy(){
+  if(!S.ntfyOn||!S.ntfyCh){alert('Activate a channel first');return;}
+  await sendPhone({impact:'high',source:'ARBITRAGE TEST',headline:'🚨 TEST — Your phone alert is live. SPY $710, Iran ceasefire Apr 21, Gann target $721.',link:'https://reuters.com'});
+  alert(`Test sent to ntfy.sh/${S.ntfyCh} — check your phone!\n\nIf it didn't ring:\n• Open ntfy app\n• Long-press your channel\n• Notifications → set Urgent priority to use ringtone`);
+}
+
+function clearFeed(){
+  S.items=[];S.alerts=[];
+  S.stats={high:0,med:0,total:0,phone:S.stats.phone};
+  updateStats();renderFeed();renderAlerts();
+}
+
+async function scanNow(){S.cd=30;await scan();}
+
+// Countdown
+setInterval(()=>{
+  S.cd--;
+  document.getElementById('cd').textContent=S.cd+'s';
+  if(S.cd<=0){S.cd=30;scan();}
+},1000);
+
+scan();
+</script>
+</body>
+</html>
